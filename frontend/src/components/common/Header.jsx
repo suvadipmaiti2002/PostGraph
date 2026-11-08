@@ -1,10 +1,13 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bot, Sparkles, Plus } from 'lucide-react';
+import { Bot, Sparkles, Plus, User, LogOut, BookOpen } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 export default function Header() {
   const location = useLocation();
   const isFormPage = location.pathname === '/';
+  const isLibraryPage = location.pathname.startsWith('/library');
+  const { user, logout, openAuthModal } = useAuth();
 
   return (
     <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md sticky top-0 z-50">
@@ -25,6 +28,19 @@ export default function Header() {
         </Link>
 
         <div className="flex items-center gap-3">
+          {/* Library Link */}
+          <Link
+            to="/library"
+            className={`flex items-center gap-1.5 font-medium text-xs px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
+              isLibraryPage
+                ? 'bg-slate-800 text-white border border-slate-700 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Library</span>
+          </Link>
+
           {!isFormPage && (
             <Link
               to="/"
@@ -33,6 +49,36 @@ export default function Header() {
               <Plus className="w-3.5 h-3.5" />
               <span>New Article</span>
             </Link>
+          )}
+
+          {/* User Authentication Status */}
+          {user ? (
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
+              <div 
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs text-slate-300"
+                title={user.email}
+              >
+                <div className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold text-[10px]">
+                  {user.email ? user.email[0].toUpperCase() : 'U'}
+                </div>
+                <span className="max-w-[120px] truncate hidden sm:inline">{user.email}</span>
+              </div>
+              <button
+                onClick={logout}
+                title="Sign Out"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => openAuthModal()}
+              className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-slate-200 hover:text-white border border-slate-700/80 font-medium text-xs px-3.5 py-2 rounded-xl transition-all cursor-pointer"
+            >
+              <User className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Sign In</span>
+            </button>
           )}
         </div>
       </div>

@@ -4,7 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 from app.core.config import settings
 from app.repositories import checkpoint_repo
-from app.api.v1.controllers import blog_router
+from app.api.v1.controllers import blog_router, article_router
+from app.db import run_db_migrations
 
 
 @asynccontextmanager
@@ -13,9 +14,16 @@ async def lifespan(app: FastAPI):
     Manages application startup and shutdown lifecycle.
     """
     logger.info("🚀 Starting PostGraph Backend Engine...")
+
+    # 1. Run database migrations automatically on boot
+    run_db_migrations()
+
+    # 2. Setup checkpointer repository
     await checkpoint_repo.setup()
+
     yield
     logger.info("🛑 Shutting down PostGraph Backend Engine...")
+    await checkpoint_repo.close()
 
 
 app = FastAPI(
@@ -41,6 +49,7 @@ app.add_middleware(
 
 # Register API Routers
 app.include_router(blog_router, prefix="/api/v1")
+app.include_router(article_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Health"])

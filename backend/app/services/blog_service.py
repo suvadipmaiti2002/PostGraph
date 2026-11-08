@@ -8,16 +8,25 @@ from app.repositories.checkpoint_repository import checkpoint_repo
 
 class BlogService:
     def __init__(self):
-        # Compile graph once with our repository's checkpointer
-        checkpointer = checkpoint_repo.get_checkpointer()
-        self.graph = create_blog_graph(checkpointer=checkpointer)
-        logger.info("🚀 BlogService initialized with compiled LangGraph workflow.")
+        self._graph = None
+
+    async def get_graph(self):
+        """
+        Lazily compiles the LangGraph workflow within the active event loop,
+        bound to the native AsyncPostgresSaver checkpointer.
+        """
+        if self._graph is None:
+            checkpointer = await checkpoint_repo.get_checkpointer()
+            self._graph = create_blog_graph(checkpointer=checkpointer)
+            logger.info("🚀 BlogService initialized with compiled LangGraph workflow bound to AsyncPostgresSaver.")
+        return self._graph
 
     async def start_workflow(self, topic: str, audience: str, style: str = "intuitive") -> Dict[str, Any]:
         """
         Starts a new blog workflow with a unique thread_id.
         Runs until the first interrupt (Gate 1: Review Research).
         """
+        graph = await self.get_graph()
         thread_id = str(uuid.uuid4())
         config = {"configurable": {"thread_id": thread_id}}
 
@@ -32,24 +41,25 @@ class BlogService:
         logger.info("🎬 [Thread {}] Starting new blog generation topic: '{}', style: '{}'", thread_id, topic, style)
 
         # Run until Gate 1 interrupt
-        await self.graph.ainvoke(initial_state, config=config)
-        return await self._format_state_response(thread_id, config)
+        await graph.ainvoke(initial_state, config=config)
+        return await self._format_state_response(graph, thread_id, config)
 
     async def resume_workflow(self, thread_id: str, action: str, feedback: str = "") -> Dict[str, Any]:
         """
         Resumes an existing workflow from Gate 1 or Gate 2 using Command(resume=...).
         Runs until the next gate or workflow completion.
         """
+        graph = await self.get_graph()
         config = {"configurable": {"thread_id": thread_id}}
 
         logger.info("▶️ [Thread {}] Resuming workflow with action: '{}', feedback: '{}'", thread_id, action, feedback)
 
-        # Inspect current state to ensure the session exists and is paused at an interrupt
-        snapshot = self.graph.get_state(config)
+        # Inspect current state asynchronously to ensure the session exists and is paused at an interrupt
+        snapshot = await graph.aget_state(config)
         if not snapshot.values:
             logger.warning("⚠️ [Thread {}] State not found or expired.", thread_id)
             raise ValueError(
-                f"Session '{thread_id}' was not found or expired (e.g. server restarted). Please start a new article."
+                f"Session '{thread_id}' was not found or expired. Please start a new article."
             )
 
         if not snapshot.interrupts:
@@ -59,24 +69,25 @@ class BlogService:
             )
 
         # Resume execution with the human's decision
-        await self.graph.ainvoke(
+        await graph.ainvoke(
             Command(resume={"action": action, "feedback": feedback}),
             config=config
         )
-        return await self._format_state_response(thread_id, config)
+        return await self._format_state_response(graph, thread_id, config)
 
     async def get_workflow_state(self, thread_id: str) -> Dict[str, Any]:
         """
         Fetches the current snapshot of a workflow thread without mutating state.
         """
+        graph = await self.get_graph()
         config = {"configurable": {"thread_id": thread_id}}
-        return await self._format_state_response(thread_id, config)
+        return await self._format_state_response(graph, thread_id, config)
 
-    async def _format_state_response(self, thread_id: str, config: dict) -> Dict[str, Any]:
+    async def _format_state_response(self, graph, thread_id: str, config: dict) -> Dict[str, Any]:
         """
-        Inspects the LangGraph snapshot and formats a clean JSON response for API/UI.
+        Inspects the LangGraph snapshot asynchronously and formats a clean JSON response for API/UI.
         """
-        snapshot = self.graph.get_state(config)
+        snapshot = await graph.aget_state(config)
 
         # If the thread does not exist in the checkpointer
         if not snapshot.values and not snapshot.interrupts:
@@ -101,7 +112,9 @@ class BlogService:
                 "thread_id": thread_id,
                 "status": "completed",
                 "stage": "completed",
-                "final_blog": snapshot.values.get("final_blog")
+                "final_blog": snapshot.values.get("final_blog"),
+                "topic": snapshot.values.get("topic", ""),
+                "style": snapshot.values.get("style", "intuitive"),
             }
 
         # 3. Fallback in-progress status

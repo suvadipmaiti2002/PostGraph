@@ -2,6 +2,8 @@ import React, { useState, useMemo, useEffect, createContext, useContext } from '
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import MermaidDiagram from './MermaidDiagram';
+import { useAuth } from '../../context/AuthContext';
+import { saveArticleToLibrary } from '../../api/blogApi';
 
 const PreContext = createContext(false);
 import { 
@@ -17,14 +19,23 @@ import {
   List,
   Sparkles,
   Edit3,
-  RotateCcw
+  RotateCcw,
+  Bookmark,
+  BookmarkCheck,
+  Cloud
 } from 'lucide-react';
 
-export default function MarkdownViewer({ content, onReset }) {
+export default function MarkdownViewer({ content, threadId, topic, style, onReset }) {
   const [articleContent, setArticleContent] = useState(content || '');
   const [viewMode, setViewMode] = useState('preview'); // 'preview' | 'edit'
   const [copied, setCopied] = useState(false);
   const [copiedSnippetIdx, setCopiedSnippetIdx] = useState(null);
+  
+  // Cloud library save states
+  const { user, session, openAuthModal } = useAuth();
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState(null);
 
   // Sync if content prop changes from outside
   useEffect(() => {
@@ -85,6 +96,38 @@ export default function MarkdownViewer({ content, onReset }) {
 
   const handleResetOriginal = () => {
     setArticleContent(content || '');
+  };
+
+  const executeSave = async (token) => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveArticleToLibrary({
+        thread_id: threadId || crypto.randomUUID(),
+        title: articleTitle || topic || 'Technical Article',
+        topic: topic || articleTitle || 'Technical Article',
+        style: style || 'intuitive',
+        status: 'completed',
+        content: articleContent
+      }, token);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 4000);
+    } catch (err) {
+      setSaveError(err.message || 'Failed to save article.');
+      setTimeout(() => setSaveError(null), 5000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveToLibrary = () => {
+    if (!user) {
+      openAuthModal(async (newSession) => {
+        await executeSave(newSession?.access_token);
+      });
+      return;
+    }
+    executeSave(session?.access_token);
   };
 
   // Custom rich renderers for ReactMarkdown
@@ -315,6 +358,35 @@ export default function MarkdownViewer({ content, onReset }) {
               </button>
             )}
 
+            {/* Save to Library Button */}
+            <button
+              onClick={handleSaveToLibrary}
+              disabled={saving}
+              title={user ? 'Save to your cloud account' : 'Sign in to save this article permanently'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                saved
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-indigo-600/15 hover:bg-indigo-600/25 border-indigo-500/40 text-indigo-300 hover:text-white'
+              }`}
+            >
+              {saving ? (
+                <>
+                  <div className="w-3.5 h-3.5 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : saved ? (
+                <>
+                  <BookmarkCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Saved in Library</span>
+                </>
+              ) : (
+                <>
+                  <Bookmark className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Save to Library</span>
+                </>
+              )}
+            </button>
+
             <button
               onClick={handleCopyFull}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors cursor-pointer"
@@ -348,6 +420,13 @@ export default function MarkdownViewer({ content, onReset }) {
             </button>
           </div>
         </div>
+
+        {saveError && (
+          <div className="mt-3 p-3 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
+            <span>{saveError}</span>
+            <button onClick={() => setSaveError(null)} className="text-slate-400 hover:text-white text-base leading-none">&times;</button>
+          </div>
+        )}
       </div>
 
       {/* Main Content Viewer with Side Table of Contents */}

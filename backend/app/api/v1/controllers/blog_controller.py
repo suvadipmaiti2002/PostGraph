@@ -26,10 +26,10 @@ async def start_blog(request: BlogStartRequest):
         )
         return result
     except Exception as e:
-        logger.error("Failed to start blog workflow: {}", e)
+        logger.exception("Failed to start blog workflow: {}", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Workflow startup failed: {str(e)}"
+            detail=f"Workflow startup failed: {str(e) or repr(e)}"
         )
 
 

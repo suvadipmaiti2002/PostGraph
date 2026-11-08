@@ -3,8 +3,8 @@ import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import PipelineStepper from '../components/workflow/PipelineStepper';
 import ApprovalPanel from '../components/review/ApprovalPanel';
 import MarkdownViewer from '../components/viewer/MarkdownViewer';
-import { getBlogState, resumeBlogWorkflow } from '../api/blogApi';
-import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react';
+import { getBlogState, resumeBlogWorkflow, getArticleById } from '../api/blogApi';
+import { AlertCircle, ArrowLeft, RefreshCw, PlusCircle } from 'lucide-react';
 
 export default function BlogWorkspacePage() {
   const { threadId } = useParams();
@@ -12,30 +12,66 @@ export default function BlogWorkspacePage() {
   const navigate = useNavigate();
 
   const [workflowState, setWorkflowState] = useState(location.state?.initialData || null);
-  const [loading, setLoading] = useState(!location.state?.initialData);
+  const [loading, setLoading] = useState(!workflowState);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Fetch thread state on mount (or if page is refreshed)
-  const fetchState = useCallback(async () => {
-    if (!threadId) return;
-    setLoading(true);
-    setError(null);
+  // Synchronizes state and updates browser history so reloads don't revert to Gate 1
+  const updateState = useCallback((newState) => {
+    setWorkflowState(newState);
+    if (!threadId || !newState) return;
     try {
+      window.history.replaceState(
+        { ...window.history.state, usr: { initialData: newState } },
+        ''
+      );
+    } catch (_) {}
+  }, [threadId]);
+
+  // Fetch thread state on mount, refresh, or session reload directly from PostgreSQL
+  const fetchState = useCallback(async (showSpinner = true) => {
+    if (!threadId) return;
+    if (showSpinner) setLoading(true);
+    setError(null);
+
+    try {
+      // 1. Try to fetch active workflow snapshot from PostgreSQL LangGraph checkpointer
       const data = await getBlogState(threadId);
-      setWorkflowState(data);
+      updateState(data);
     } catch (err) {
+      // 2. If workflow session completed and saved, fetch from PostgreSQL articles library
+      try {
+        const savedArticle = await getArticleById(threadId);
+        if (savedArticle && savedArticle.content) {
+          updateState({
+            thread_id: savedArticle.thread_id,
+            status: 'completed',
+            stage: 'completed',
+            final_blog: savedArticle.content,
+            topic: savedArticle.topic,
+            style: savedArticle.style,
+          });
+          return;
+        }
+      } catch (_) {}
+
       setError(err.message || 'Failed to load thread state. Ensure backend is running.');
     } finally {
       setLoading(false);
     }
-  }, [threadId]);
+  }, [threadId, updateState]);
 
   useEffect(() => {
-    if (!location.state?.initialData) {
-      fetchState();
-    }
-  }, [fetchState, location.state]);
+    // Clean up any legacy localStorage thread keys to keep browser storage lightweight
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('postgraph_thread_'))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch (_) {}
+
+    // Sync with PostgreSQL on mount or when threadId changes
+    fetchState(false);
+  }, [threadId, fetchState]);
 
   const handleResumeWorkflow = async (action, feedback = '') => {
     if (!threadId) return;
@@ -43,7 +79,7 @@ export default function BlogWorkspacePage() {
     setError(null);
     try {
       const response = await resumeBlogWorkflow(threadId, action, feedback);
-      setWorkflowState(response);
+      updateState(response);
     } catch (err) {
       setError(err.message || 'Failed to resume workflow.');
     } finally {
@@ -90,12 +126,25 @@ export default function BlogWorkspacePage() {
 
       {/* Error Alert */}
       {error && (
-        <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-rose-400" />
-          <div className="flex-1 text-xs">
-            <span className="font-semibold block text-sm mb-0.5">Workflow Error</span>
-            {error}
+        <div className="p-4 sm:p-5 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-rose-400" />
+            <div className="text-xs space-y-1">
+              <span className="font-semibold block text-sm">Session Expired or Not Found</span>
+              <p className="text-rose-300/80">
+                {error.includes('expired') || error.includes('not found')
+                  ? 'This in-memory workflow session reset when the backend restarted. Please start a fresh article to continue.'
+                  : error}
+              </p>
+            </div>
           </div>
+          <button
+            onClick={() => navigate('/')}
+            className="flex-shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md transition-all cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Start New Article</span>
+          </button>
         </div>
       )}
 
@@ -125,6 +174,9 @@ export default function BlogWorkspacePage() {
       {workflowState && workflowState.status === 'completed' && workflowState.final_blog && (
         <MarkdownViewer
           content={workflowState.final_blog}
+          threadId={threadId}
+          topic={workflowState.topic}
+          style={workflowState.style}
           onReset={handleReset}
         />
       )}
