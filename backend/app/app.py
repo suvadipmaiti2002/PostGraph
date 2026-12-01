@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from loguru import logger
+from sqlalchemy import text
 from app.core.config import settings
 from app.repositories import checkpoint_repo
 from app.api.v1.controllers import blog_router, article_router
-from app.db import run_db_migrations
+from app.db import run_db_migrations, async_engine
 
 
 @asynccontextmanager
@@ -54,11 +56,30 @@ app.include_router(article_router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    return {
-        "status": "healthy",
-        "service": "PostGraph Engine",
-        "environment": settings.ENVIRONMENT
-    }
+    """
+    Health check endpoint that also verifies PostgreSQL connectivity.
+    Executing SELECT 1 keeps both the backend host and Supabase PostgreSQL active.
+    """
+    try:
+        async with async_engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        return {
+            "status": "healthy",
+            "service": "PostGraph Engine",
+            "environment": settings.ENVIRONMENT,
+            "database": "connected",
+        }
+    except Exception as e:
+        logger.error("Health check database ping failed: {}", e)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "unhealthy",
+                "service": "PostGraph Engine",
+                "environment": settings.ENVIRONMENT,
+                "database": "disconnected",
+            },
+        )
 
 
 @app.get("/", tags=["Root"])
