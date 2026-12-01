@@ -2,7 +2,7 @@ from typing import Dict, Any
 from loguru import logger
 from langchain_core.prompts import ChatPromptTemplate
 from app.agent.graph.graph_state import BlogState
-from app.agent.llm.llm_factory import get_llm
+from app.agent.llm.llm_factory import get_llm, extract_text_content
 from app.agent.tools.research_tool import search_web_sources
 
 
@@ -83,9 +83,10 @@ Output the concise Research Brief & Editorial Blueprint now:""")
         "feedback": feedback or "No previous feedback. Initial outline."
     })
 
-    logger.success("✅ [Researcher Node] Strategic research brief generated ({} chars).", len(response.content))
+    research_summary = extract_text_content(response)
+    logger.success("✅ [Researcher Node] Strategic research brief generated ({} chars).", len(research_summary))
     return {
         "research_sources": sources,
-        "research_summary": response.content,
+        "research_summary": research_summary,
         "current_stage": "awaiting_research_review"
     }

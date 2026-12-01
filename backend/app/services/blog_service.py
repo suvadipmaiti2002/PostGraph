@@ -3,6 +3,7 @@ from typing import Dict, Any, Optional
 from loguru import logger
 from langgraph.types import Command
 from app.agent.graph.workflow import create_blog_graph
+from app.agent.llm import extract_text_content
 from app.repositories.checkpoint_repository import checkpoint_repo
 
 
@@ -96,11 +97,12 @@ class BlogService:
         # 1. If currently paused at an interrupt (Gate 1 or Gate 2)
         if snapshot.interrupts:
             interrupt_payload = snapshot.interrupts[0].value
+            raw_review = interrupt_payload.get("data")
             return {
                 "thread_id": thread_id,
                 "status": "awaiting_approval",
                 "stage": interrupt_payload.get("stage"),
-                "content_for_review": interrupt_payload.get("data"),
+                "content_for_review": extract_text_content(raw_review) if raw_review is not None else None,
                 "sources": interrupt_payload.get("sources", []),
                 "revision_count": interrupt_payload.get("revision_count", 0),
                 "max_revisions": interrupt_payload.get("max_revisions", 2)
@@ -108,11 +110,12 @@ class BlogService:
 
         # 2. If workflow has reached the end (__end__)
         if "final_blog" in snapshot.values:
+            raw_final = snapshot.values.get("final_blog")
             return {
                 "thread_id": thread_id,
                 "status": "completed",
                 "stage": "completed",
-                "final_blog": snapshot.values.get("final_blog"),
+                "final_blog": extract_text_content(raw_final) if raw_final is not None else None,
                 "topic": snapshot.values.get("topic", ""),
                 "style": snapshot.values.get("style", "intuitive"),
             }

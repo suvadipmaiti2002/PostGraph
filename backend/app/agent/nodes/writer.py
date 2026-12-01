@@ -2,7 +2,7 @@ from typing import Dict, Any
 from loguru import logger
 from langchain_core.prompts import ChatPromptTemplate
 from app.agent.graph.graph_state import BlogState
-from app.agent.llm.llm_factory import get_llm
+from app.agent.llm.llm_factory import get_llm, extract_text_content
 
 
 async def writer_node(state: BlogState) -> Dict[str, Any]:
@@ -102,8 +102,9 @@ Expand this blueprint into the complete 1,000+ word visual technical article now
         "feedback": feedback or "Initial draft generation based on approved outline."
     })
 
-    logger.success("✅ [Writer Node] Full visual article drafted ({} chars).", len(response.content))
+    draft = extract_text_content(response)
+    logger.success("✅ [Writer Node] Full visual article drafted ({} chars).", len(draft))
     return {
-        "draft": response.content,
+        "draft": draft,
         "current_stage": "awaiting_draft_review"
     }

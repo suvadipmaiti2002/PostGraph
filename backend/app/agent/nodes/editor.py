@@ -2,7 +2,7 @@ from typing import Dict, Any
 from loguru import logger
 from langchain_core.prompts import ChatPromptTemplate
 from app.agent.graph.graph_state import BlogState
-from app.agent.llm.llm_factory import get_llm
+from app.agent.llm.llm_factory import get_llm, extract_text_content
 
 
 async def editor_node(state: BlogState) -> Dict[str, Any]:
@@ -53,8 +53,9 @@ Output the finalized, citation-verified, educational technical article now:""")
         "sources": sources_text or "No external sources recorded."
     })
 
-    logger.success("🎉 [Editor Node] Final audited technical blog compiled ({} chars).", len(response.content))
+    final_blog = extract_text_content(response)
+    logger.success("🎉 [Editor Node] Final audited technical blog compiled ({} chars).", len(final_blog))
     return {
-        "final_blog": response.content,
+        "final_blog": final_blog,
         "current_stage": "completed"
     }
