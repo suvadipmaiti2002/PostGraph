@@ -25,7 +25,16 @@ import {
   Cloud
 } from 'lucide-react';
 
-export default function MarkdownViewer({ content, threadId, topic, style, onReset }) {
+export default function MarkdownViewer({
+  content,
+  threadId,
+  topic,
+  style,
+  isLibraryView = false,
+  ownerId = null,
+  onSaveSuccess = null,
+  onReset
+}) {
   const [articleContent, setArticleContent] = useState(content || '');
   const [viewMode, setViewMode] = useState('preview'); // 'preview' | 'edit'
   const [copied, setCopied] = useState(false);
@@ -37,12 +46,24 @@ export default function MarkdownViewer({ content, threadId, topic, style, onRese
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState(null);
 
+  const isOwner = Boolean(user?.id && ownerId && user.id === ownerId);
+  const canEdit = !isLibraryView || isOwner;
+
   // Sync if content prop changes from outside
   useEffect(() => {
     setArticleContent(content || '');
   }, [content]);
 
+  // Ensure non-owners cannot remain in edit mode (e.g., after signing out)
+  useEffect(() => {
+    if (!canEdit && viewMode === 'edit') {
+      setViewMode('preview');
+      setArticleContent(content || '');
+    }
+  }, [canEdit, viewMode, content]);
+
   const isEdited = articleContent !== (content || '');
+  const showSaveButton = !isLibraryView || (isOwner && (isEdited || saved));
 
   // Extract article title (first H1) if present
   const articleTitle = useMemo(() => {
@@ -102,7 +123,7 @@ export default function MarkdownViewer({ content, threadId, topic, style, onRese
     setSaving(true);
     setSaveError(null);
     try {
-      await saveArticleToLibrary({
+      const savedArticle = await saveArticleToLibrary({
         thread_id: threadId || crypto.randomUUID(),
         title: articleTitle || topic || 'Technical Article',
         topic: topic || articleTitle || 'Technical Article',
@@ -110,6 +131,9 @@ export default function MarkdownViewer({ content, threadId, topic, style, onRese
         status: 'completed',
         content: articleContent
       }, token);
+      if (onSaveSuccess && savedArticle) {
+        onSaveSuccess(savedArticle);
+      }
       setSaved(true);
       setTimeout(() => setSaved(false), 4000);
     } catch (err) {
@@ -315,42 +339,44 @@ export default function MarkdownViewer({ content, threadId, topic, style, onRese
         </div>
 
         {/* Toolbar: Toggle View Mode & Export Actions */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4">
+        <div className={`flex flex-col sm:flex-row sm:items-center ${canEdit ? 'justify-between' : 'justify-end'} gap-3 pt-4`}>
           {/* View Mode Toggle Pill */}
-          <div className="inline-flex p-1 bg-slate-950 border border-slate-800 rounded-xl self-start">
-            <button
-              onClick={() => setViewMode('preview')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                viewMode === 'preview'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Formatted Preview</span>
-            </button>
-            <button
-              onClick={() => setViewMode('edit')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                viewMode === 'edit'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Markdown</span>
-              {isEdited && (
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse ml-0.5" title="Custom edits active" />
-              )}
-            </button>
-          </div>
+          {canEdit && (
+            <div className="inline-flex p-1 bg-slate-950 border border-slate-800 rounded-xl self-start">
+              <button
+                onClick={() => setViewMode('preview')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  viewMode === 'preview'
+                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Formatted Preview</span>
+              </button>
+              <button
+                onClick={() => setViewMode('edit')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  viewMode === 'edit'
+                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Markdown</span>
+                {isEdited && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse ml-0.5" title="Custom edits active" />
+                )}
+              </button>
+            </div>
+          )}
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
-            {isEdited && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit && isEdited && (
               <button
                 onClick={handleResetOriginal}
-                title="Discard your manual edits and reset to the AI original"
+                title="Discard your manual edits and reset to the original"
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-xs font-medium border border-amber-500/30 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -359,33 +385,35 @@ export default function MarkdownViewer({ content, threadId, topic, style, onRese
             )}
 
             {/* Save to Library Button */}
-            <button
-              onClick={handleSaveToLibrary}
-              disabled={saving}
-              title={user ? 'Save to your cloud account' : 'Sign in to save this article permanently'}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
-                saved
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-indigo-600/15 hover:bg-indigo-600/25 border-indigo-500/40 text-indigo-300 hover:text-white'
-              }`}
-            >
-              {saving ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin" />
-                  <span>Saving...</span>
-                </>
-              ) : saved ? (
-                <>
-                  <BookmarkCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Saved in Library</span>
-                </>
-              ) : (
-                <>
-                  <Bookmark className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Save to Library</span>
-                </>
-              )}
-            </button>
+            {showSaveButton && (
+              <button
+                onClick={handleSaveToLibrary}
+                disabled={saving}
+                title={user ? 'Save to your cloud account' : 'Sign in to save this article permanently'}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                  saved
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-indigo-600/15 hover:bg-indigo-600/25 border-indigo-500/40 text-indigo-300 hover:text-white'
+                }`}
+              >
+                {saving ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : saved ? (
+                  <>
+                    <BookmarkCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Saved in Library</span>
+                  </>
+                ) : (
+                  <>
+                    <Bookmark className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{isLibraryView ? 'Save Changes' : 'Save to Library'}</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               onClick={handleCopyFull}
@@ -412,12 +440,14 @@ export default function MarkdownViewer({ content, threadId, topic, style, onRese
               <span>Download .md</span>
             </button>
 
-            <button
-              onClick={onReset}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs font-medium border border-slate-700 transition-colors cursor-pointer"
-            >
-              New Article
-            </button>
+            {!isLibraryView && onReset && (
+              <button
+                onClick={onReset}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs font-medium border border-slate-700 transition-colors cursor-pointer"
+              >
+                New Article
+              </button>
+            )}
           </div>
         </div>
 

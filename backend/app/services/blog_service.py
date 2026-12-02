@@ -30,7 +30,7 @@ class BlogService:
         graph = await self.get_graph()
         thread_id = str(uuid.uuid4())
         config = {"configurable": {"thread_id": thread_id}}
-
+        
         initial_state = {
             "topic": topic,
             "audience": audience,

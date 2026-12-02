@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173"
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
     GEMINI_MODEL: str = "gemini-1.5-flash"
+    SUPABASE_URL: str = ""
+    SUPABASE_JWT_SECRET: str = ""
     
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -31,14 +31,26 @@ async def save_article(
         existing_article = result.scalar_one_or_none()
 
         if existing_article:
+            if existing_article.user_id is not None:
+                if user_id != existing_article.user_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="You do not have permission to edit this article."
+                    )
+            elif user_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Sign in to claim or edit this article."
+                )
+            else:
+                # Claim previously unowned article
+                existing_article.user_id = user_id
+
             existing_article.title = request.title
             existing_article.topic = request.topic
             existing_article.style = request.style
             existing_article.status = request.status
             existing_article.content = request.content
-            # If user is signed in, claim/link this article to their account
-            if user_id:
-                existing_article.user_id = user_id
             await db.commit()
             await db.refresh(existing_article)
             logger.info("💾 Updated existing article for thread: {}", request.thread_id)
@@ -60,6 +72,8 @@ async def save_article(
         logger.success("💾 Saved new article '{}' (thread: {}, user: {})", request.title, request.thread_id, user_id)
         return new_article
 
+    except HTTPException:
+        raise
     except Exception as e:
         await db.rollback()
         logger.error("Failed to save article: {}", e)

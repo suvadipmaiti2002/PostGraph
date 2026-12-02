@@ -178,6 +178,9 @@ export default function LibraryPage() {
           threadId={selectedArticle.thread_id}
           topic={selectedArticle.topic}
           style={selectedArticle.style}
+          isLibraryView={true}
+          ownerId={selectedArticle.user_id}
+          onSaveSuccess={(updatedArticle) => setSelectedArticle(updatedArticle)}
           onReset={handleBackToList}
         />
       </div>
